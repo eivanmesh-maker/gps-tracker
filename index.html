@@ -1,0 +1,1658 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="GPS Tracker">
+<meta name="application-name" content="GPS Flight Tracker">
+<meta name="theme-color" content="#00ff88">
+<meta name="description" content="GPS трекер полётов — карта, скорость, высота, страна, оффлайн">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png">
+<title>GPS FLIGHT TRACKER</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap');
+
+:root {
+  --g: #00ff88; --gd: #00ff8833; --gm: #00ff8899;
+  --r: #ff3355; --a: #ffaa00; --c: #00ffee; --b: #4488ff;
+  --bg: #020b05; --pn: #040e07; --br: #0f2518; --b2: #081a0d;
+  --text: #ccffe8;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+html, body { height:100%; overflow-x:hidden; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Share Tech Mono', monospace;
+  min-height: 100vh;
+}
+
+/* SCANLINES */
+body::before {
+  content:''; position:fixed; inset:0; pointer-events:none; z-index:9998;
+  background: repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,0,0,.08) 3px,rgba(0,0,0,.08) 4px);
+}
+
+/* BACKGROUND STARS */
+#stars { position:fixed; inset:0; z-index:0; pointer-events:none; }
+
+.page { position:relative; z-index:10; max-width:520px; margin:0 auto; padding:12px 10px 40px; }
+
+/* ── HEADER ── */
+.hdr {
+  text-align:center; padding:16px 0 14px;
+  border-bottom: 1px solid var(--br); margin-bottom:12px;
+}
+.hdr h1 {
+  font-family:'Orbitron',sans-serif; font-size:20px; font-weight:900;
+  letter-spacing:6px; color:var(--g);
+  text-shadow: 0 0 20px var(--g), 0 0 60px var(--gd);
+  animation: flk 8s infinite;
+}
+.hdr .sub { font-size:9px; letter-spacing:4px; color:var(--gm); margin-top:4px; }
+@keyframes flk { 0%,93%,100%{opacity:1} 94%{opacity:.5} 96%{opacity:.2} 96.5%{opacity:1} }
+
+/* ── STATUS ── */
+.statusbar {
+  display:flex; justify-content:space-between; align-items:center;
+  padding:7px 12px; background:var(--pn); border:1px solid var(--br);
+  border-radius:6px; margin-bottom:10px; font-size:9px; letter-spacing:1px;
+  gap:8px;
+}
+.dot { width:8px; height:8px; border-radius:50%; background:var(--r); display:inline-block; margin-right:5px; }
+.dot.on { background:var(--g); box-shadow:0 0 8px var(--g); animation:pulse 2s infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+.wake-badge {
+  font-size:8px; padding:2px 7px; border-radius:2px; letter-spacing:1px;
+  border:1px solid var(--br); color:var(--gm);
+}
+.wake-badge.on { border-color:var(--g); color:var(--g); background:rgba(0,255,136,.07); }
+.sigbars { display:flex; gap:2px; align-items:flex-end; }
+.sb { width:5px; background:var(--br); border-radius:1px 1px 0 0; transition:.4s; }
+.sb.on { background:var(--g); box-shadow:0 0 4px var(--g); }
+
+/* ── HERO LOCATION ── */
+.loc-hero {
+  background: linear-gradient(135deg, var(--pn) 0%, #051a0c 100%);
+  border:1px solid var(--br); border-radius:10px; margin-bottom:10px;
+  padding:16px; display:flex; gap:14px; align-items:center;
+  position:relative; overflow:hidden;
+}
+.loc-hero::before {
+  content:''; position:absolute; inset:0;
+  background: radial-gradient(circle at 20% 50%, rgba(0,255,136,.06) 0%, transparent 70%);
+}
+.flag-wrap { font-size:56px; line-height:1; filter:drop-shadow(0 0 10px rgba(0,255,136,.4)); transition:all .6s; flex-shrink:0; }
+.loc-text { flex:1; min-width:0; position:relative; }
+.loc-country { font-family:'Orbitron',sans-serif; font-size:19px; font-weight:900; color:var(--g); text-shadow:0 0 15px var(--g); transition:.5s; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.loc-region { font-size:11px; color:var(--gm); margin-top:3px; letter-spacing:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.loc-city { font-size:12px; color:var(--c); margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.loc-time { font-size:8px; color:var(--br); margin-top:6px; letter-spacing:1px; }
+
+/* ── BIG METRICS ROW ── */
+.metrics-big {
+  display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-bottom:10px;
+}
+.mbox {
+  background: linear-gradient(160deg, var(--pn), var(--b2));
+  border:1px solid var(--br); border-radius:8px; padding:13px 10px 10px;
+  text-align:center; position:relative; overflow:hidden; transition:.3s;
+}
+.mbox::after {
+  content:''; position:absolute; top:0; left:0; right:0; height:2px;
+  background:linear-gradient(90deg,transparent,var(--g),transparent); opacity:0; transition:.3s;
+}
+.mbox.upd::after { opacity:1; }
+.mbox-icon { font-size:18px; margin-bottom:4px; }
+.mbox-val {
+  font-family:'Orbitron',sans-serif; font-size:26px; font-weight:700;
+  line-height:1; color:var(--g); text-shadow:0 0 12px var(--g);
+}
+.mbox-val.dim { color:var(--br); text-shadow:none; }
+.mbox-val.small { font-size:19px; }
+.mbox-unit { font-size:8px; color:var(--gm); margin-top:3px; letter-spacing:2px; }
+.mbox-sub { font-size:8px; color:var(--gm); margin-top:4px; letter-spacing:1px; }
+
+/* ── PRESSURE BOX (special) ── */
+.pressure-row {
+  display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;
+}
+.pbox {
+  background: linear-gradient(160deg, #050f1a, #03080e);
+  border:1px solid #0a2030; border-radius:8px; padding:12px 12px 10px;
+  position:relative; overflow:hidden;
+}
+.pbox::after {
+  content:''; position:absolute; top:0; left:0; right:0; height:2px;
+  background:linear-gradient(90deg,transparent,var(--b),transparent);
+}
+.pbox-label { font-size:9px; letter-spacing:3px; color:#4488ff99; margin-bottom:4px; }
+.pbox-val {
+  font-family:'Orbitron',sans-serif; font-size:26px; font-weight:700;
+  color:var(--b); text-shadow:0 0 12px rgba(68,136,255,.5); line-height:1;
+}
+.pbox-val.dim { color:#0a2030; text-shadow:none; }
+.pbox-unit { font-size:8px; color:#4488ff66; margin-top:3px; letter-spacing:2px; }
+.pbox-trend { font-size:9px; color:var(--b); margin-top:4px; }
+
+/* ── ACCURACY METER ── */
+.acc-meter {
+  background:var(--pn); border:1px solid var(--br); border-radius:8px;
+  padding:11px 13px; margin-bottom:10px; display:flex; gap:12px; align-items:center;
+}
+.acc-val {
+  font-family:'Orbitron',sans-serif; font-size:28px; font-weight:700;
+  transition:.4s; min-width:60px; text-align:center;
+}
+.acc-label { font-size:8px; color:var(--gm); letter-spacing:2px; text-align:center; margin-top:2px; }
+.acc-bar-wrap { flex:1; }
+.acc-bar-top { display:flex; justify-content:space-between; font-size:9px; color:var(--gm); letter-spacing:1px; margin-bottom:5px; }
+.acc-track { height:7px; background:var(--br); border-radius:4px; overflow:hidden; }
+.acc-fill { height:100%; border-radius:4px; transition:.5s; }
+.fix-badge {
+  font-size:9px; letter-spacing:1px; padding:4px 9px; border-radius:4px;
+  border:1px solid var(--br); color:var(--gm); white-space:nowrap;
+}
+.fix-badge.e { border-color:var(--g); color:var(--g); background:rgba(0,255,136,.08); }
+.fix-badge.g { border-color:#88ff00; color:#88ff00; }
+.fix-badge.ok { border-color:var(--a); color:var(--a); }
+.fix-badge.bad { border-color:var(--r); color:var(--r); }
+
+/* ── START BUTTON ── */
+.btngo {
+  display:block; width:100%; padding:15px;
+  background:transparent; border:1px solid var(--g); color:var(--g);
+  font-family:'Orbitron',sans-serif; font-size:12px; font-weight:700;
+  letter-spacing:5px; cursor:pointer; border-radius:8px; margin-bottom:10px;
+  text-transform:uppercase; transition:.25s;
+  box-shadow:0 0 16px var(--gd), inset 0 0 16px transparent;
+  position:relative; overflow:hidden;
+}
+.btngo::before { content:''; position:absolute; inset:0; background:var(--g); opacity:0; transition:.2s; }
+.btngo:hover::before { opacity:.06; }
+.btngo:hover { box-shadow:0 0 30px var(--gm); }
+.btngo.stop { border-color:var(--r); color:var(--r); box-shadow:0 0 16px rgba(255,51,85,.25); }
+.errmsg { background:rgba(255,51,85,.07); border:1px solid var(--r); border-radius:6px; padding:9px 12px; font-size:10px; color:var(--r); display:none; margin-bottom:10px; }
+
+/* ── CARD ── */
+.card { background:var(--pn); border:1px solid var(--br); border-radius:8px; margin-bottom:10px; overflow:hidden; }
+.card-head {
+  width:100%; background:transparent; border:none; color:var(--g);
+  font-family:'Share Tech Mono',monospace; font-size:9px; letter-spacing:3px;
+  padding:11px 13px; cursor:pointer; display:flex; justify-content:space-between;
+  align-items:center; text-transform:uppercase; transition:background .2s;
+}
+.card-head:hover { background:rgba(0,255,136,.04); }
+.card-body { display:none; border-top:1px solid var(--b2); }
+.card-body.open { display:block; }
+.arr { font-size:11px; transition:.3s; }
+.arr.open { transform:rotate(180deg); }
+
+/* ── MAP ── */
+#mapEl { width:100%; height:380px; }
+.leaflet-container { background:#010a04 !important; }
+.leaflet-tile-pane { /* natural colors — no invert */ }
+.leaflet-control-zoom { border:1px solid var(--br) !important; box-shadow:0 0 12px var(--gd) !important; }
+.leaflet-control-zoom a { background:var(--pn) !important; color:var(--g) !important; border-color:var(--br) !important; font-size:17px !important; line-height:27px !important; }
+.leaflet-control-zoom a:hover { background:rgba(0,255,136,.12) !important; }
+.leaflet-control-attribution { background:rgba(2,11,5,.85) !important; color:#00ff8855 !important; font-size:8px !important; }
+.leaflet-control-attribution a { color:#00ff8877 !important; }
+.leaflet-popup-content-wrapper { background:var(--pn) !important; border:1px solid var(--br) !important; border-radius:6px !important; box-shadow:0 0 20px var(--gd) !important; padding:0 !important; }
+.leaflet-popup-content { margin:0 !important; }
+.leaflet-popup-tip { background:var(--pn) !important; }
+/* GPS marker */
+.gps-ring { width:22px; height:22px; border-radius:50%; border:2px solid var(--g); position:relative; animation:gring 2s infinite; }
+@keyframes gring { 0%,100%{box-shadow:0 0 0 0 rgba(0,255,136,.4),0 0 14px rgba(0,255,136,.3)} 50%{box-shadow:0 0 0 10px rgba(0,255,136,0),0 0 22px rgba(0,255,136,.5)} }
+.gps-dot { width:10px; height:10px; border-radius:50%; background:var(--g); position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); box-shadow:0 0 8px var(--g); }
+.gps-tri { width:0; height:0; border-left:5px solid transparent; border-right:5px solid transparent; border-bottom:14px solid rgba(0,255,136,.8); position:absolute; top:-16px; left:50%; transform:translateX(-50%); transform-origin:5px 14px; transition:.4s; }
+.acc-circle-style { border-radius:50% !important; background:rgba(0,255,136,.05) !important; border:1px solid rgba(0,255,136,.2) !important; }
+
+.map-ctrlbar {
+  padding:8px 12px; border-top:1px solid var(--b2);
+  display:flex; gap:6px; align-items:center; flex-wrap:wrap;
+}
+.mbtn { background:transparent; border:1px solid var(--br); color:var(--gm); font-family:'Share Tech Mono',monospace; font-size:8px; letter-spacing:2px; padding:4px 9px; border-radius:4px; cursor:pointer; transition:.2s; }
+.mbtn:hover { border-color:var(--g); color:var(--g); }
+.mbtn.on { border-color:var(--g); color:var(--g); background:rgba(0,255,136,.07); }
+.layer-btns { display:flex; gap:4px; }
+.lbtn { background:transparent; border:1px solid var(--br); color:var(--gm); font-family:'Share Tech Mono',monospace; font-size:8px; letter-spacing:1px; padding:3px 7px; border-radius:3px; cursor:pointer; transition:.2s; }
+.lbtn:hover { border-color:var(--g); color:var(--g); }
+.lbtn.on { border-color:var(--g); color:var(--g); background:rgba(0,255,136,.07); }
+.mzlbl { margin-left:auto; font-size:8px; color:var(--gm); letter-spacing:2px; }
+
+/* ── OFFLINE CACHE CARD ── */
+.cache-info-text { font-size:9px; color:var(--gm); line-height:1.9; padding:10px 13px 6px; }
+.cache-regions { display:grid; grid-template-columns:1fr 1fr; gap:7px; padding:0 13px 10px; }
+.creg-btn {
+  background:transparent; border:1px solid var(--br); color:var(--gm);
+  font-family:'Share Tech Mono',monospace; font-size:8px; letter-spacing:1px;
+  padding:8px 7px; border-radius:5px; cursor:pointer; transition:.25s;
+  text-align:center; line-height:1.6;
+}
+.creg-btn:hover { border-color:var(--g); color:var(--g); }
+.creg-btn.caching { border-color:var(--a); color:var(--a); animation:cfls .6s infinite; }
+.creg-btn.done { border-color:var(--g); color:var(--g); background:rgba(0,255,136,.07); }
+@keyframes cfls { 0%,100%{opacity:1} 50%{opacity:.4} }
+.cprog-wrap { padding:0 13px 4px; display:none; }
+.cprog-track { height:5px; background:var(--br); border-radius:3px; overflow:hidden; }
+.cprog-fill { height:100%; background:var(--g); border-radius:3px; transition:width .3s; box-shadow:0 0 6px var(--g); }
+.cstatus { font-size:9px; color:var(--gm); padding:5px 13px 10px; letter-spacing:1px; min-height:16px; }
+
+/* ── SATELLITE RADAR ── */
+.radwrap { display:flex; gap:14px; align-items:center; padding:13px 12px; }
+.satbig { font-family:'Orbitron',sans-serif; font-size:50px; font-weight:900; line-height:1; text-shadow:0 0 20px var(--g); }
+.satq { font-size:9px; letter-spacing:2px; margin-top:5px; padding:3px 9px; border-radius:3px; border:1px solid var(--br); color:var(--gm); display:inline-block; }
+.satq.g { border-color:var(--g); color:var(--g); background:rgba(0,255,136,.07); }
+.satq.ok { border-color:var(--a); color:var(--a); }
+.satq.bad { border-color:var(--r); color:var(--r); }
+.snr { display:flex; align-items:flex-end; gap:3px; margin-top:8px; height:24px; }
+.snrb { width:7px; border-radius:1px 1px 0 0; background:var(--g); box-shadow:0 0 4px var(--gd); transition:height .4s; }
+
+/* ── COMPASS ── */
+.cmpwrap { display:flex; gap:14px; align-items:center; padding:13px 12px; }
+.cmpring { position:relative; width:105px; height:105px; flex-shrink:0; }
+.cmpneedle { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; transition:transform .5s cubic-bezier(.34,1.56,.64,1); }
+.cdir { font-family:'Orbitron',sans-serif; font-size:44px; font-weight:900; text-shadow:0 0 18px var(--g); line-height:1; }
+.cdeg { font-size:12px; color:var(--gm); margin-top:3px; letter-spacing:2px; }
+.cext { font-size:9px; color:var(--gm); margin-top:8px; letter-spacing:1px; line-height:2; }
+
+/* ── CHARTS ── */
+.chart-pad { padding:10px 13px 8px; }
+.chart-lbl { font-size:9px; letter-spacing:3px; color:var(--gm); margin-bottom:7px; display:flex; justify-content:space-between; }
+
+/* ── COORDS ── */
+.cpad { padding:11px 13px; }
+.crow { display:flex; justify-content:space-between; align-items:center; padding:4px 0; }
+.crow + .crow { border-top:1px solid var(--b2); margin-top:4px; padding-top:8px; }
+.ck { font-size:9px; color:var(--gm); letter-spacing:3px; }
+.cv { font-size:11px; letter-spacing:.5px; }
+
+/* ── TRIP ── */
+.tripgrid { display:grid; grid-template-columns:repeat(3,1fr); gap:7px; padding:11px 12px; }
+.ti { text-align:center; }
+.tv { font-family:'Orbitron',sans-serif; font-size:17px; font-weight:700; color:var(--c); text-shadow:0 0 8px rgba(0,255,238,.4); }
+.tl { font-size:8px; letter-spacing:2px; color:var(--gm); margin-top:3px; }
+
+/* ── WAYPOINTS ── */
+.whdr { display:flex; justify-content:space-between; align-items:center; padding:10px 13px 7px; }
+.wlist { max-height:100px; overflow-y:auto; padding:0 13px 10px; }
+.wlist::-webkit-scrollbar { width:3px; } .wlist::-webkit-scrollbar-thumb { background:var(--gd); }
+.witem { display:flex; justify-content:space-between; font-size:9px; padding:4px 0; border-bottom:1px solid var(--b2); animation:fi .3s; }
+@keyframes fi { from{opacity:0} to{opacity:1} }
+.witem:last-child { border-bottom:none; }
+.wn { color:var(--a); width:20px; } .wc { color:var(--gm); flex:1; } .wt { color:var(--br); font-size:8px; }
+.wempty { font-size:9px; color:var(--br); text-align:center; padding:10px; letter-spacing:2px; }
+.btnwp { background:transparent; border:1px solid var(--br); color:var(--gm); font-family:'Share Tech Mono',monospace; font-size:9px; letter-spacing:2px; padding:3px 9px; border-radius:4px; cursor:pointer; transition:.2s; }
+.btnwp:hover { border-color:var(--g); color:var(--g); }
+
+footer { text-align:center; font-size:8px; color:var(--br); letter-spacing:2px; margin-top:16px; }
+</style>
+</head>
+<body>
+<canvas id="stars"></canvas>
+
+<div class="page">
+
+<div class="hdr">
+  <h1>✈ GPS FLIGHT TRACKER</h1>
+  <div class="sub">REAL-TIME · OFFLINE MAP · BAROMETER · WAKE LOCK</div>
+</div>
+
+<!-- STATUS BAR -->
+<div class="statusbar">
+  <div style="display:flex;align-items:center">
+    <span class="dot" id="dot"></span>
+    <span id="stxt" style="font-size:9px;letter-spacing:1px">ОЖИДАНИЕ</span>
+  </div>
+  <span id="tdsp" style="font-size:9px">--:--:--</span>
+  <div class="wake-badge" id="wakeBadge">💤 ЭКРАН</div>
+  <div class="sigbars">
+    <div class="sb" style="height:5px"></div>
+    <div class="sb" style="height:9px"></div>
+    <div class="sb" style="height:13px"></div>
+    <div class="sb" style="height:17px"></div>
+  </div>
+</div>
+
+<div class="errmsg" id="errmsg"></div>
+
+<!-- PWA INSTALL BANNER -->
+<div id="installBanner" style="display:none;background:linear-gradient(135deg,#040e07,#051a0c);border:1px solid #00ff88;border-radius:8px;padding:12px 13px;margin-bottom:10px;align-items:center;gap:12px">
+  <div style="font-size:28px">📲</div>
+  <div style="flex:1">
+    <div style="font-family:'Orbitron',sans-serif;font-size:11px;font-weight:700;color:#00ff88;letter-spacing:2px">УСТАНОВИТЬ КАК ПРИЛОЖЕНИЕ</div>
+    <div style="font-size:9px;color:#00ff8877;margin-top:3px;letter-spacing:.5px">Работает без браузера · GPS всегда доступен · Иконка на рабочем столе</div>
+  </div>
+  <button onclick="installPWA()" style="background:rgba(0,255,136,.12);border:1px solid #00ff88;color:#00ff88;font-family:'Share Tech Mono',monospace;font-size:9px;letter-spacing:2px;padding:7px 12px;border-radius:5px;cursor:pointer;white-space:nowrap">⬇ УСТАНОВИТЬ</button>
+  <button onclick="document.getElementById('installBanner').style.display='none'" style="background:transparent;border:none;color:#00ff8855;font-size:16px;cursor:pointer;padding:0 4px">✕</button>
+</div>
+
+
+
+<!-- BROWSER COMPATIBILITY PANEL -->
+<div id="compatPanel" style="display:none;background:#040e07;border:1px solid #0f2518;border-radius:8px;margin-bottom:10px;overflow:hidden">
+  <div style="padding:11px 13px;border-bottom:1px solid #081409;font-size:9px;letter-spacing:3px;color:#00ff8888">⚙ КАК ВКЛЮЧИТЬ GPS В ВАШЕМ БРАУЗЕРЕ</div>
+  <div style="padding:12px 13px;font-size:10px;line-height:2;letter-spacing:.5px" id="compatText"></div>
+</div>
+<div class="loc-hero">
+  <div class="flag-wrap" id="heroFlag">🌍</div>
+  <div class="loc-text">
+    <div class="loc-country" id="heroCountry">ЗАПУСТИТЕ СЛЕЖЕНИЕ</div>
+    <div class="loc-region" id="heroRegion">Нажмите кнопку ниже</div>
+    <div class="loc-city" id="heroCity"></div>
+    <div class="loc-time" id="heroTime"></div>
+  </div>
+</div>
+
+<!-- BIG 3 METRICS: SPEED · ALTITUDE · PRESSURE -->
+<div class="metrics-big">
+  <div class="mbox" id="box-spd">
+    <div class="mbox-icon">🚀</div>
+    <div class="mbox-val dim" id="bspd">---</div>
+    <div class="mbox-unit">КМ/Ч</div>
+    <div class="mbox-sub">МАКС: <span id="bspdmax" style="color:var(--a)">0</span></div>
+  </div>
+  <div class="mbox" id="box-alt">
+    <div class="mbox-icon">🏔</div>
+    <div class="mbox-val dim" id="balt">---</div>
+    <div class="mbox-unit">МЕТРОВ</div>
+    <div class="mbox-sub">НАД УРОВНЕМ МОРЯ</div>
+  </div>
+  <div class="mbox" id="box-sat">
+    <div class="mbox-icon">🛰</div>
+    <div class="mbox-val dim" id="bsat">0</div>
+    <div class="mbox-unit">СПУТНИКОВ</div>
+    <div class="mbox-sub" id="bsatq">НЕТ СИГНАЛА</div>
+  </div>
+</div>
+
+<!-- PRESSURE + TEMP ROW -->
+<div class="pressure-row">
+  <div class="pbox">
+    <div class="pbox-label">ДАВЛЕНИЕ ВОЗДУХА</div>
+    <div class="pbox-val dim small" id="pres">---</div>
+    <div class="pbox-unit">ГПА (ГЕКТОПАСКАЛЬ)</div>
+    <div class="pbox-trend" id="presTrend"></div>
+  </div>
+  <div class="pbox">
+    <div class="pbox-label">ВЫСОТА ПО ДАВЛ.</div>
+    <div class="pbox-val dim small" id="presAlt">---</div>
+    <div class="pbox-unit">МЕТРОВ</div>
+    <div class="pbox-trend" id="presAltNote" style="color:var(--gm);font-size:8px"></div>
+  </div>
+</div>
+
+<!-- ACCURACY METER -->
+<div class="acc-meter">
+  <div>
+    <div class="acc-val dim" id="accVal" style="color:var(--gm)">---</div>
+    <div class="acc-label">МЕТРОВ</div>
+  </div>
+  <div class="acc-bar-wrap">
+    <div class="acc-bar-top">
+      <span>ТОЧНОСТЬ GPS</span>
+      <span id="accPct">0%</span>
+    </div>
+    <div class="acc-track">
+      <div class="acc-fill" id="accFill" style="width:0%;background:var(--r)"></div>
+    </div>
+  </div>
+  <div class="fix-badge bad" id="fixBadge">НЕТ</div>
+</div>
+
+<button class="btngo" id="btngo" onclick="toggleGPS()">⬢ &nbsp; НАЧАТЬ СЛЕЖЕНИЕ</button>
+
+<!-- ═══ MAP CARD ═══ -->
+<div class="card">
+  <button class="card-head" onclick="toggleCard('map')">
+    <span>🗺 &nbsp;КАРТА В РЕАЛЬНОМ ВРЕМЕНИ</span>
+    <span class="arr open" id="arr-map">▼</span>
+  </button>
+  <div class="card-body open" id="body-map">
+    <div id="mapEl"></div>
+    <div class="map-ctrlbar">
+      <button class="mbtn on" id="btnTrk" onclick="toggleTrack()">📍 СЛЕД</button>
+      <button class="mbtn" onclick="centerMap()">◎ ЦЕНТР</button>
+      <button class="mbtn" onclick="addWP()">+ ТОЧКА</button>
+      <div class="layer-btns">
+        <button class="lbtn on" id="l-osm" onclick="setLayer('osm')">КАРТА</button>
+        <button class="lbtn" id="l-sat" onclick="setLayer('sat')">СПУТНИК</button>
+        <button class="lbtn" id="l-topo" onclick="setLayer('topo')">РЕЛЬЕФ</button>
+      </div>
+      <span class="mzlbl" id="mzlbl">Z—</span>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ OFFLINE CACHE ═══ -->
+<div class="card">
+  <button class="card-head" onclick="toggleCard('cache')">
+    <span>💾 &nbsp;ОФФЛАЙН КАРТА — СКАЧАТЬ РЕГИОН</span>
+    <span style="display:flex;gap:6px;align-items:center">
+      <span style="font-size:8px;color:var(--gm)" id="cacheCount"></span>
+      <span class="arr" id="arr-cache">▼</span>
+    </span>
+  </button>
+  <div class="card-body" id="body-cache">
+    <div class="cache-info-text">
+      Скачайте карту нужного региона <span style="color:var(--g)">один раз с интернетом</span> — потом она работает <span style="color:var(--g)">полностью оффлайн</span> в самолёте, в туннеле, без Wi-Fi.<br>
+      <span style="color:var(--a)">⚠ Требует 30–150 МБ кэша браузера.</span>
+    </div>
+    <div class="cache-regions">
+      <button class="creg-btn" id="cr-eur" onclick="cacheRegion('europe')">
+        🌍 ЗАПАДНАЯ ЕВРОПА<br><span style="font-size:7px;color:inherit">Франция, Германия, Испания...<br>Зумы 3–12</span>
+      </button>
+      <button class="creg-btn" id="cr-eur2" onclick="cacheRegion('europe2')">
+        🌍 ВОСТОЧНАЯ ЕВРОПА<br><span style="font-size:7px;color:inherit">Польша, Венгрия, Румыния...<br>Зумы 3–12</span>
+      </button>
+      <button class="creg-btn" id="cr-isr" onclick="cacheRegion('israel')">
+        🇮🇱 ИЗРАИЛЬ + БЛИЖНИЙ ВОСТОК<br><span style="font-size:7px;color:inherit">Детальные тайлы<br>Зумы 3–15</span>
+      </button>
+      <button class="creg-btn" id="cr-med" onclick="cacheRegion('med')">
+        🌊 СРЕДИЗЕМНОМОРЬЕ<br><span style="font-size:7px;color:inherit">Греция, Кипр, Турция...<br>Зумы 3–11</span>
+      </button>
+      <button class="creg-btn" id="cr-cur" onclick="cacheRegion('current')">
+        📍 ВОКРУГ МОЕЙ ПОЗИЦИИ<br><span style="font-size:7px;color:inherit">±3° от GPS<br>Зумы 3–16</span>
+      </button>
+      <button class="creg-btn" id="cr-clr" onclick="clearCache()" style="border-color:var(--r);color:var(--r)">
+        🗑 ОЧИСТИТЬ КЭШ<br><span style="font-size:7px;color:inherit">Освободить память</span>
+      </button>
+    </div>
+    <div class="cprog-wrap" id="cprogWrap">
+      <div class="cprog-track"><div class="cprog-fill" id="cprogFill" style="width:0%"></div></div>
+    </div>
+    <div class="cstatus" id="cstatus">Готов к скачиванию</div>
+  </div>
+</div>
+
+<!-- ═══ SATELLITE RADAR ═══ -->
+<div class="card">
+  <button class="card-head" onclick="toggleCard('sat')">
+    <span>🛰 &nbsp;СПУТНИКИ GPS</span><span class="arr open" id="arr-sat">▼</span>
+  </button>
+  <div class="card-body open" id="body-sat">
+    <div class="radwrap">
+      <canvas id="radcv" width="120" height="120" style="width:120px;height:120px;flex-shrink:0"></canvas>
+      <div>
+        <div style="font-size:9px;letter-spacing:3px;color:var(--gm);margin-bottom:3px">ЗАХВАЧЕНО</div>
+        <div class="satbig" id="satn">0</div>
+        <div class="satq" id="satq">НЕТ СИГНАЛА</div>
+        <div class="snr" id="snrbars"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ COMPASS ═══ -->
+<div class="card">
+  <button class="card-head" onclick="toggleCard('cmp')">
+    <span>🧭 &nbsp;КОМПАС · НАПРАВЛЕНИЕ</span><span class="arr open" id="arr-cmp">▼</span>
+  </button>
+  <div class="card-body open" id="body-cmp">
+    <div class="cmpwrap">
+      <div class="cmpring">
+        <canvas id="cmpcv" width="105" height="105" style="width:105px;height:105px"></canvas>
+        <div class="cmpneedle" id="cmpN">
+          <svg width="20" height="40" viewBox="0 0 20 40">
+            <defs><filter id="nf"><feGaussianBlur stdDeviation="1.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+            <polygon points="10,0 14,20 10,16 6,20" fill="#00ff88" filter="url(#nf)"/>
+            <polygon points="10,40 14,20 10,24 6,20" fill="#0f2518"/>
+          </svg>
+        </div>
+      </div>
+      <div>
+        <div style="font-size:9px;letter-spacing:3px;color:var(--gm);margin-bottom:5px">НАПРАВЛЕНИЕ</div>
+        <div class="cdir" id="cdir">--</div>
+        <div class="cdeg" id="cdeg">---°</div>
+        <div class="cext" id="cext">МАГН. СКЛОНЕНИЕ: --°<br>ИСТИННЫЙ КУРС: ---°<br>ВЕРТИКАЛЬНАЯ СКОРОСТЬ: ---</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ CHARTS ═══ -->
+<div class="card">
+  <button class="card-head" onclick="toggleCard('charts')">
+    <span>📈 &nbsp;ГРАФИКИ</span><span class="arr open" id="arr-charts">▼</span>
+  </button>
+  <div class="card-body open" id="body-charts">
+    <div class="chart-pad">
+      <div class="chart-lbl"><span>СКОРОСТЬ (60с)</span><span id="spdRange" style="color:var(--gm)"></span></div>
+      <canvas id="spdChart" style="width:100%;height:50px;display:block"></canvas>
+    </div>
+    <div class="chart-pad">
+      <div class="chart-lbl"><span>ВЫСОТА (60с)</span><span id="altRange" style="color:var(--gm)"></span></div>
+      <canvas id="altChart" style="width:100%;height:45px;display:block"></canvas>
+    </div>
+    <div class="chart-pad">
+      <div class="chart-lbl"><span>ДАВЛЕНИЕ (60с)</span><span id="presRange" style="color:#4488ff88"></span></div>
+      <canvas id="presChart" style="width:100%;height:40px;display:block"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ COORDS ═══ -->
+<div class="card">
+  <button class="card-head" onclick="toggleCard('crd')">
+    <span>📍 &nbsp;КООРДИНАТЫ</span><span class="arr open" id="arr-crd">▼</span>
+  </button>
+  <div class="card-body open" id="body-crd">
+    <div class="cpad">
+      <div class="crow"><span class="ck">LAT</span><span class="cv" id="clat">---.-------°</span></div>
+      <div class="crow"><span class="ck">LON</span><span class="cv" id="clon">---.-------°</span></div>
+      <div class="crow"><span class="ck">ALT</span><span class="cv" id="calt">--- м</span></div>
+      <div class="crow"><span class="ck">DMS</span><span class="cv" style="font-size:9px;color:var(--gm)" id="cdms">--</span></div>
+      <div class="crow"><span class="ck">MGRS</span><span class="cv" style="font-size:10px;color:var(--gm)" id="cmgrs">--</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ FLIGHT STATS ═══ -->
+<div class="card">
+  <button class="card-head" onclick="toggleCard('trip')">
+    <span>✈ &nbsp;СТАТИСТИКА ПОЛЁТА</span><span class="arr" id="arr-trip">▼</span>
+  </button>
+  <div class="card-body" id="body-trip">
+    <div class="tripgrid">
+      <div class="ti"><div class="tv" id="tdist">0.00</div><div class="tl">КМ ПРОЙДЕНО</div></div>
+      <div class="ti"><div class="tv" id="ttime">00:00</div><div class="tl">ВРЕМЯ</div></div>
+      <div class="ti"><div class="tv" id="tavg">0</div><div class="tl">КМ/Ч СРЕДНЕЕ</div></div>
+      <div class="ti"><div class="tv" id="tasc">0</div><div class="tl">М НАБОР</div></div>
+      <div class="ti"><div class="tv" id="tdsc">0</div><div class="tl">М СПУСК</div></div>
+      <div class="ti"><div class="tv" id="tupd">0</div><div class="tl">ОБНОВЛЕНИЙ</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ WAYPOINTS ═══ -->
+<div class="card">
+  <button class="card-head" onclick="toggleCard('wp')">
+    <span>📌 &nbsp;ЖУРНАЛ ТОЧЕК</span><span class="arr" id="arr-wp">▼</span>
+  </button>
+  <div class="card-body" id="body-wp">
+    <div class="whdr">
+      <span style="font-size:9px;letter-spacing:3px;color:var(--gm)">ТОЧКИ МАРШРУТА</span>
+      <button class="btnwp" onclick="addWP()">+ ДОБАВИТЬ</button>
+    </div>
+    <div class="wlist" id="wlist"><div class="wempty">— нет сохранённых точек —</div></div>
+  </div>
+</div>
+
+<footer>GPS FLIGHT TRACKER PRO · OSM · OFFLINE CACHE · BAROMETER · WAKE LOCK</footer>
+</div><!-- /page -->
+
+<script>
+// ═══════════════════════════════════════════════════════════
+// STARS BACKGROUND
+// ═══════════════════════════════════════════════════════════
+(function(){
+  const cv=document.getElementById('stars'),ctx=cv.getContext('2d');
+  function resize(){cv.width=innerWidth;cv.height=innerHeight;}
+  resize(); window.addEventListener('resize',resize);
+  const stars=Array.from({length:120},()=>({
+    x:Math.random(),y:Math.random(),r:.3+Math.random()*.9,o:Math.random(),speed:.002+Math.random()*.003
+  }));
+  (function draw(){
+    ctx.clearRect(0,0,cv.width,cv.height);
+    stars.forEach(s=>{
+      s.o+=s.speed; if(s.o>1)s.o=0;
+      const a=Math.abs(Math.sin(s.o*Math.PI));
+      ctx.beginPath();ctx.arc(s.x*cv.width,s.y*cv.height,s.r,0,Math.PI*2);
+      ctx.fillStyle=`rgba(0,255,136,${a*.4})`;ctx.fill();
+    });
+    requestAnimationFrame(draw);
+  })();
+})();
+
+// ═══════════════════════════════════════════════════════════
+// BROWSER DETECTION + GPS COMPATIBILITY
+// ═══════════════════════════════════════════════════════════
+const UA = navigator.userAgent;
+const isChrome  = /Chrome/.test(UA) && !/Edg|OPR/.test(UA);
+const isFirefox = /Firefox/.test(UA);
+const isSafari  = /Safari/.test(UA) && !/Chrome/.test(UA);
+const isEdge    = /Edg/.test(UA);
+const isOpera   = /OPR/.test(UA);
+const isSamsung = /SamsungBrowser/.test(UA);
+const isIE      = /Trident|MSIE/.test(UA);
+const isFile    = location.protocol === 'file:';
+const isHTTPS   = location.protocol === 'https:';
+const isHTTP    = location.protocol === 'http:';
+
+// Detect browser name for display
+function getBrowserName(){
+  if(isSamsung) return 'Samsung Internet';
+  if(isEdge)    return 'Microsoft Edge';
+  if(isOpera)   return 'Opera';
+  if(isChrome)  return 'Google Chrome';
+  if(isFirefox) return 'Firefox';
+  if(isSafari)  return 'Safari';
+  if(isIE)      return 'Internet Explorer';
+  return 'Ваш браузер';
+}
+
+function checkGPSCompatibility(){
+  const panel = document.getElementById('compatPanel');
+  const text  = document.getElementById('compatText');
+  const browser = getBrowserName();
+
+  // No geolocation API at all
+  if(!navigator.geolocation){
+    panel.style.display='block';
+    text.innerHTML=`<span style="color:#ff3355">⛔ ${browser} не поддерживает геолокацию.</span><br>
+    Используй <b style="color:#00ff88">Chrome</b> или <b style="color:#00ff88">Firefox</b> на Android,<br>
+    или <b style="color:#00ff88">Safari</b> на iPhone.`;
+    return false;
+  }
+
+  // Opened as file:// — GPS won't work in Chrome/Firefox
+  if(isFile){
+    panel.style.display='block';
+    if(isChrome||isEdge||isOpera){
+      text.innerHTML=`<b style="color:#ffaa00">⚠ Файл открыт локально (file://)</b><br>
+      Chrome блокирует GPS для локальных файлов.<br><br>
+      <b style="color:#00ff88">Решение для Chrome:</b><br>
+      1. Введи в адресной строке: <code style="background:#0f2518;padding:2px 5px;border-radius:3px">chrome://flags/#unsafely-treat-insecure-origin-as-secure</code><br>
+      2. Нажми <b>Enable</b> и добавь <b>file://</b><br>
+      3. Перезапусти Chrome<br><br>
+      <b style="color:#00ffee">Или проще:</b> скопируй файл на телефон и открой в <b>Samsung Internet</b> — он разрешает GPS для локальных файлов.`;
+    } else if(isSafari){
+      text.innerHTML=`<b style="color:#ffaa00">⚠ Файл открыт локально</b><br>
+      Safari разрешает GPS для локальных файлов — должно работать.<br>
+      Если не работает: <b>Настройки → Safari → Геолокация → Разрешить</b>`;
+    } else if(isFirefox){
+      text.innerHTML=`<b style="color:#ffaa00">⚠ Файл открыт локально (file://)</b><br>
+      Firefox блокирует GPS для file://.<br><br>
+      <b style="color:#00ff88">Решение:</b><br>
+      1. Открой <code style="background:#0f2518;padding:2px 5px;border-radius:3px">about:config</code><br>
+      2. Найди <code>geo.enabled</code> → убедись что <b>true</b><br>
+      3. Найди <code>geo.provider.use_gpsd</code> → <b>false</b><br>
+      <br>Или используй <b style="color:#00ff88">Samsung Internet</b>.`;
+    } else if(isSamsung){
+      text.innerHTML=`<b style="color:#00ff88">✓ Samsung Internet</b> поддерживает GPS для локальных файлов.<br>
+      Если не работает: нажми <b>⋮ → Настройки → Сайты и загрузки → Разрешения</b> и включи геолокацию.`;
+      panel.style.borderColor='#00ff88';
+    } else {
+      text.innerHTML=`<b style="color:#ffaa00">⚠ Локальный файл</b><br>
+      Для работы GPS лучше открыть файл в <b style="color:#00ff88">Samsung Internet</b> или через HTTPS-сервер.`;
+    }
+    return true; // show panel but still try
+  }
+
+  // HTTP (not HTTPS) — Chrome blocks GPS
+  if(isHTTP && (isChrome||isEdge)){
+    panel.style.display='block';
+    text.innerHTML=`<b style="color:#ffaa00">⚠ Страница открыта по HTTP</b><br>
+    Chrome требует HTTPS для GPS.<br>
+    Реши проблему: открой через <b>https://</b> или используй <b>Samsung Internet</b>.`;
+    return true;
+  }
+
+  // Permission denied previously — show how to reset
+  navigator.permissions&&navigator.permissions.query({name:'geolocation'}).then(p=>{
+    if(p.state==='denied'){
+      panel.style.display='block';
+      let howTo='';
+      if(isChrome||isEdge)  howTo='Нажми на 🔒 в адресной строке → <b>Разрешения сайта</b> → <b>Геолокация: Разрешить</b>';
+      else if(isFirefox)    howTo='Нажми на замок 🔒 → <b>Соединение</b> → убери блокировку геолокации';
+      else if(isSafari)     howTo='<b>Настройки → Safari → Геолокация → Разрешить</b>';
+      else if(isSamsung)    howTo='Нажми <b>⋮ → Настройки → Разрешения → Геолокация</b>';
+      else howTo='Зайди в настройки браузера и разреши геолокацию для этого сайта.';
+      text.innerHTML=`<b style="color:#ff3355">🚫 Доступ к GPS заблокирован</b><br><br>
+      <b style="color:#00ff88">Как разрешить в ${browser}:</b><br>${howTo}<br><br>
+      После разрешения перезагрузи страницу.`;
+    } else {
+      panel.style.display='none'; // All good
+    }
+  }).catch(()=>{});
+
+  return true;
+}
+
+// Run compatibility check
+checkGPSCompatibility();
+
+// ═══════════════════════════════════════════════════════════
+// CLOCK
+// ═══════════════════════════════════════════════════════════
+function tick(){document.getElementById('tdsp').textContent=new Date().toTimeString().slice(0,8);}
+setInterval(tick,1000);tick();
+
+// ═══════════════════════════════════════════════════════════
+// WAKE LOCK — экран не гаснет
+// ═══════════════════════════════════════════════════════════
+let wakeLock=null;
+async function requestWakeLock(){
+  if(!('wakeLock' in navigator)){
+    document.getElementById('wakeBadge').textContent='⚠ НЕ ПОДДЕРЖ';
+    return;
+  }
+  try{
+    wakeLock=await navigator.wakeLock.request('screen');
+    document.getElementById('wakeBadge').textContent='🔆 ЭКРАН АКТИВЕН';
+    document.getElementById('wakeBadge').classList.add('on');
+    wakeLock.addEventListener('release',()=>{
+      document.getElementById('wakeBadge').textContent='💤 ЭКРАН';
+      document.getElementById('wakeBadge').classList.remove('on');
+    });
+  }catch(e){
+    document.getElementById('wakeBadge').textContent='⚠ НЕТ ДОСТУПА';
+  }
+}
+// Re-acquire on visibility change
+document.addEventListener('visibilitychange',async()=>{
+  if(document.visibilityState==='visible'&&wakeLock===null)await requestWakeLock();
+});
+// Request immediately
+requestWakeLock();
+
+// ═══════════════════════════════════════════════════════════
+// SERVICE WORKER — оффлайн кэш тайлов
+// ═══════════════════════════════════════════════════════════
+const SW_CODE=`
+const TILE='osm-tiles-v4';
+const ASSET='assets-v4';
+self.addEventListener('install',e=>{self.skipWaiting();});
+self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch',e=>{
+  const u=e.request.url;
+  const isTile=u.includes('tile.openstreetmap.org')||u.includes('opentopomap.org')||u.includes('arcgisonline.com')||u.includes('cartocdn.com');
+  const isAsset=u.includes('unpkg.com')||u.includes('nominatim.openstreetmap.org');
+  if(isTile){
+    e.respondWith(caches.open(TILE).then(async c=>{
+      const cached=await c.match(e.request);
+      if(cached)return cached;
+      try{const r=await fetch(e.request,{mode:'cors'});if(r.ok)c.put(e.request,r.clone());return r;}
+      catch(err){return cached||new Response('',{status:503});}
+    }));return;
+  }
+  if(isAsset){
+    e.respondWith(caches.open(ASSET).then(async c=>{
+      const cached=await c.match(e.request);
+      if(cached)return cached;
+      try{const r=await fetch(e.request);if(r.ok)c.put(e.request,r.clone());return r;}
+      catch(err){return cached||new Response('',{status:503});}
+    }));return;
+  }
+});
+`;
+let swReady=false;
+(async()=>{
+  if(!('serviceWorker' in navigator))return;
+  try{
+    const blob=new Blob([SW_CODE],{type:'application/javascript'});
+    const url=URL.createObjectURL(blob);
+    await navigator.serviceWorker.register(url,{scope:'/'});
+    await navigator.serviceWorker.ready;
+    swReady=true;
+    refreshCacheCount();
+  }catch(e){console.warn('SW:',e);}
+})();
+
+async function refreshCacheCount(){
+  if(!('caches' in window))return;
+  try{
+    const c=await caches.open('osm-tiles-v4');
+    const keys=await c.keys();
+    document.getElementById('cacheCount').textContent=keys.length?`${keys.length.toLocaleString()} тайлов`:'';
+  }catch(e){}
+}
+
+// ═══════════════════════════════════════════════════════════
+// CACHE REGIONS
+// ═══════════════════════════════════════════════════════════
+const REGS={
+  europe:  {n:'Зап. Европа',  lat1:43,lat2:55,lon1:-5, lon2:20,  z:[3,4,5,6,7,8,9,10,11,12]},
+  europe2: {n:'Вост. Европа', lat1:44,lat2:55,lon1:14,  lon2:40,  z:[3,4,5,6,7,8,9,10,11,12]},
+  israel:  {n:'Израиль+БВ',   lat1:29,lat2:34,lon1:34,  lon2:37,  z:[3,4,5,6,7,8,9,10,11,12,13,14,15]},
+  med:     {n:'Средиземноморье',lat1:30,lat2:47,lon1:-6, lon2:38,  z:[3,4,5,6,7,8,9,10,11]},
+  current: {n:'Вокруг позиции',lat1:null,lat2:null,lon1:null,lon2:null,z:[3,4,5,6,7,8,9,10,11,12,13,14,15,16]}
+};
+const BTN_IDS={europe:'cr-eur',europe2:'cr-eur2',israel:'cr-isr',med:'cr-med',current:'cr-cur'};
+let isCaching=false;
+
+function lon2t(lon,z){return Math.floor((lon+180)/360*Math.pow(2,z));}
+function lat2t(lat,z){return Math.floor((1-Math.log(Math.tan(lat*Math.PI/180)+1/Math.cos(lat*Math.PI/180))/Math.PI)/2*Math.pow(2,z));}
+
+async function cacheRegion(key){
+  if(isCaching){return;}
+  if(key==='current'&&glat===null){
+    document.getElementById('cstatus').textContent='⚠ Сначала запустите GPS-слежение';return;
+  }
+  const reg={...REGS[key]};
+  if(key==='current'){reg.lat1=glat-2.5;reg.lat2=glat+2.5;reg.lon1=glon-3.5;reg.lon2=glon+3.5;}
+  const btnId=BTN_IDS[key];
+  const btn=document.getElementById(btnId);
+  btn.classList.add('caching');isCaching=true;
+  document.getElementById('cprogWrap').style.display='block';
+
+  let total=0,done=0,errs=0;
+  for(const z of reg.z){
+    const x1=lon2t(reg.lon1,z),x2=lon2t(reg.lon2,z);
+    const y1=lat2t(reg.lat2,z),y2=lat2t(reg.lat1,z);
+    total+=(Math.max(0,x2-x1)+1)*(Math.max(0,y2-y1)+1);
+  }
+
+  const cache=await caches.open('osm-tiles-v4');
+  const subs=['a','b','c'];
+  for(const z of reg.z){
+    if(!isCaching)break;
+    const x1=lon2t(reg.lon1,z),x2=lon2t(reg.lon2,z);
+    const y1=lat2t(reg.lat2,z),y2=lat2t(reg.lat1,z);
+    for(let x=x1;x<=x2;x++){
+      for(let y=y1;y<=y2;y++){
+        const sub=subs[Math.abs(x+y)%3];
+        const url=`https://${sub}.tile.openstreetmap.org/${z}/${x}/${y}.png`;
+        try{
+          const cached=await cache.match(url);
+          if(!cached){const r=await fetch(url,{mode:'cors'});if(r.ok)await cache.put(url,r);}
+        }catch(e){errs++;}
+        done++;
+        if(done%20===0){
+          const pct=Math.round(done/total*100);
+          document.getElementById('cprogFill').style.width=pct+'%';
+          document.getElementById('cstatus').textContent=`${reg.n}: ${done}/${total} (${pct}%) — ошибок: ${errs}`;
+          await new Promise(r=>setTimeout(r,0));
+        }
+      }
+    }
+  }
+  btn.classList.remove('caching');btn.classList.add('done');
+  isCaching=false;
+  document.getElementById('cstatus').textContent=`✓ ${reg.n} готов оффлайн! ${done} тайлов`;
+  refreshCacheCount();
+}
+
+async function clearCache(){
+  if(!confirm('Очистить весь кэш карт?'))return;
+  await caches.delete('osm-tiles-v4');
+  document.querySelectorAll('.creg-btn').forEach(b=>b.classList.remove('done'));
+  document.getElementById('cstatus').textContent='Кэш очищен';
+  document.getElementById('cacheCount').textContent='';
+}
+
+// ═══════════════════════════════════════════════════════════
+// CARDS
+// ═══════════════════════════════════════════════════════════
+function toggleCard(id){
+  const b=document.getElementById('body-'+id),a=document.getElementById('arr-'+id);
+  b.classList.toggle('open');a.classList.toggle('open',b.classList.contains('open'));
+  if(id==='map'&&b.classList.contains('open')&&leafMap)setTimeout(()=>leafMap.invalidateSize(),80);
+}
+
+// ═══════════════════════════════════════════════════════════
+// LEAFLET MAP — REAL OSM
+// ═══════════════════════════════════════════════════════════
+let leafMap=null,leafMarker=null,accCircle=null,leafTrack=null;
+let trackPts=[],trackOn=true,curLayer='osm';
+
+const TILE_LAYERS={
+  osm: ()=>L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+    attribution:'© OpenStreetMap',maxZoom:19,subdomains:['a','b','c']
+  }),
+  sat: ()=>L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{
+    attribution:'© Esri',maxZoom:19
+  }),
+  topo: ()=>L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{
+    attribution:'© OpenTopoMap',maxZoom:17,subdomains:['a','b','c']
+  })
+};
+let activeTileLayer=null;
+
+function initMap(){
+  if(leafMap)return;
+  leafMap=L.map('mapEl',{zoomControl:true,attributionControl:true,preferCanvas:true}).setView([32,35],8);
+  activeTileLayer=TILE_LAYERS.osm();
+  activeTileLayer.addTo(leafMap);
+
+  // Custom marker
+  const icon=L.divIcon({
+    className:'',
+    html:`<div style="position:relative;width:22px;height:22px">
+      <div class="gps-tri" id="mTri"></div>
+      <div class="gps-ring"><div class="gps-dot"></div></div>
+    </div>`,
+    iconSize:[22,22],iconAnchor:[11,11]
+  });
+  leafMarker=L.marker([32,35],{icon,zIndexOffset:1000}).addTo(leafMap);
+  accCircle=L.circle([32,35],{radius:100,className:'acc-circle-style'}).addTo(leafMap);
+  leafTrack=L.polyline([],{color:'#00ff88',weight:3,opacity:.75,lineJoin:'round'}).addTo(leafMap);
+
+  leafMap.on('zoomend',()=>document.getElementById('mzlbl').textContent='Z'+leafMap.getZoom());
+  document.getElementById('mzlbl').textContent='Z'+leafMap.getZoom();
+}
+initMap();
+
+function setLayer(name){
+  if(!leafMap)return;
+  if(activeTileLayer)activeTileLayer.remove();
+  activeTileLayer=TILE_LAYERS[name]();
+  activeTileLayer.addTo(leafMap);
+  activeTileLayer.bringToBack();
+  curLayer=name;
+  ['osm','sat','topo'].forEach(l=>document.getElementById('l-'+l).classList.toggle('on',l===name));
+}
+
+function updateMapPos(lat,lon,acc,heading){
+  if(!leafMap)return;
+  leafMarker.setLatLng([lat,lon]);
+  accCircle.setLatLng([lat,lon]).setRadius(Math.max(acc,5));
+  const tri=document.getElementById('mTri');
+  if(tri&&heading!==null&&!isNaN(heading))tri.style.transform=`translateX(-50%) rotate(${heading}deg)`;
+  if(trackOn){trackPts.push([lat,lon]);leafTrack.setLatLngs(trackPts);}
+}
+
+function centerMap(){if(!leafMap||glat===null)return;leafMap.setView([glat,glon],Math.max(leafMap.getZoom(),14),{animate:true});}
+function toggleTrack(){trackOn=!trackOn;document.getElementById('btnTrk').classList.toggle('on',trackOn);if(!trackOn){trackPts=[];leafTrack.setLatLngs([]);}}
+
+// ═══════════════════════════════════════════════════════════
+// SIGNAL BARS
+// ═══════════════════════════════════════════════════════════
+function setSig(n){document.querySelectorAll('.sb').forEach((b,i)=>b.classList.toggle('on',i<n));}
+
+// ═══════════════════════════════════════════════════════════
+// COMPASS CANVAS
+// ═══════════════════════════════════════════════════════════
+(function(){
+  const cv=document.getElementById('cmpcv'),ctx=cv.getContext('2d'),cx=52,cy=52,r=48;
+  ctx.clearRect(0,0,105,105);
+  // Outer glow ring
+  ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);
+  ctx.strokeStyle='#00ff8815';ctx.lineWidth=6;ctx.stroke();
+  // Main ring
+  ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);
+  ctx.strokeStyle='#0f2518';ctx.lineWidth=1;ctx.stroke();
+  // Inner ring
+  ctx.beginPath();ctx.arc(cx,cy,38,0,Math.PI*2);
+  ctx.strokeStyle='#081a0d';ctx.lineWidth=1;ctx.stroke();
+  // Ticks
+  for(let i=0;i<36;i++){
+    const a=(i*10-90)*Math.PI/180,big=(i%9===0);
+    const r1=big?r-2:r-4,r2=big?r-9:r-7;
+    ctx.beginPath();ctx.moveTo(cx+Math.cos(a)*r1,cy+Math.sin(a)*r1);
+    ctx.lineTo(cx+Math.cos(a)*r2,cy+Math.sin(a)*r2);
+    ctx.strokeStyle=big?'#00ff8855':'#0f2518';ctx.lineWidth=1;ctx.stroke();
+  }
+  // Cardinal
+  [['N',0,'#00ff88'],['E',90,'#00ff8866'],['S',180,'#00ff8844'],['W',270,'#00ff8844']].forEach(([l,d,c])=>{
+    const a=(d-90)*Math.PI/180;
+    ctx.fillStyle=c;ctx.font='700 9px "Orbitron",sans-serif';
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(l,cx+Math.cos(a)*29,cy+Math.sin(a)*29);
+  });
+  ctx.beginPath();ctx.arc(cx,cy,3,0,Math.PI*2);ctx.fillStyle='#00ff88';ctx.fill();
+})();
+
+const DIRS=['С','ССВ','СВ','ВСВ','В','ВЮВ','ЮВ','ЮЮВ','Ю','ЮЮЗ','ЮЗ','ЗЮЗ','З','ЗСЗ','СЗ','ССЗ'];
+let lastAlt=null,lastAltTime=null;
+function setHdg(d,spd){
+  document.getElementById('cmpN').style.transform=`rotate(${d}deg)`;
+  document.getElementById('cdir').textContent=DIRS[Math.round(d/22.5)%16];
+  document.getElementById('cdeg').textContent=Math.round(d)+'°';
+  const decl=glat!==null?parseFloat(((glon/180)*11+(glat/90)*3).toFixed(1)):0;
+  // Vertical speed
+  let vsStr='---';
+  if(glat!==null&&lastAlt!==null&&altHist.length>2){
+    const recent=altHist.filter(v=>v!==null);
+    if(recent.length>=2){
+      const vs=(recent[recent.length-1]-recent[recent.length-2])*60;
+      vsStr=(vs>0?'+':'')+vs.toFixed(0)+' М/МИН';
+    }
+  }
+  document.getElementById('cext').innerHTML=
+    `МАГН. СКЛОНЕНИЕ: ${decl>0?'+':''}${decl}°<br>ИСТИННЫЙ КУРС: ${Math.round((d+decl+360)%360)}°<br>ВЕРТ. СКОРОСТЬ: ${vsStr}`;
+}
+
+// ═══════════════════════════════════════════════════════════
+// SATELLITE RADAR
+// ═══════════════════════════════════════════════════════════
+const rcv=document.getElementById('radcv'),rctx=rcv.getContext('2d');
+let fsats=[],rang=0;
+function gsats(n){
+  fsats=[];const tot=Math.max(n,4);
+  for(let i=0;i<tot;i++)fsats.push({az:(i/tot)*Math.PI*2+Math.random()*.5,el:.12+Math.random()*.82,active:i<n});
+}
+gsats(0);
+(function arad(){
+  const cx=60,cy=60,r=55;
+  rctx.clearRect(0,0,120,120);
+  [1,.66,.33].forEach((f,i)=>{
+    rctx.beginPath();rctx.arc(cx,cy,r*f,0,Math.PI*2);
+    rctx.strokeStyle=i===0?'#163022':'#081a0d';rctx.lineWidth=1;rctx.stroke();
+  });
+  rctx.strokeStyle='#081a0d';rctx.lineWidth=.5;
+  rctx.beginPath();rctx.moveTo(cx-r,cy);rctx.lineTo(cx+r,cy);rctx.stroke();
+  rctx.beginPath();rctx.moveTo(cx,cy-r);rctx.lineTo(cx,cy+r);rctx.stroke();
+  rctx.fillStyle='#00ff8866';rctx.font='bold 7px "Orbitron"';rctx.textAlign='center';
+  rctx.fillText('N',cx,cy-r+15);
+  // Sweep
+  rctx.save();rctx.translate(cx,cy);
+  rctx.beginPath();rctx.moveTo(0,0);rctx.arc(0,0,r,rang-.55,rang);rctx.closePath();
+  const sg=rctx.createRadialGradient(0,0,0,0,0,r);
+  sg.addColorStop(0,'rgba(0,255,136,0)');sg.addColorStop(1,'rgba(0,255,136,.14)');
+  rctx.fillStyle=sg;rctx.fill();
+  rctx.beginPath();rctx.moveTo(0,0);rctx.lineTo(Math.cos(rang)*r,Math.sin(rang)*r);
+  rctx.strokeStyle='rgba(0,255,136,.6)';rctx.lineWidth=1.5;rctx.stroke();
+  rctx.restore();
+  // Sats
+  fsats.forEach((s,i)=>{
+    const d=(1-s.el)*r,sx=cx+Math.cos(s.az)*d,sy=cy+Math.sin(s.az)*d;
+    if(s.active){
+      rctx.beginPath();rctx.arc(sx,sy,5,0,Math.PI*2);rctx.fillStyle='rgba(0,255,136,.12)';rctx.fill();
+      rctx.beginPath();rctx.arc(sx,sy,2.5,0,Math.PI*2);rctx.fillStyle='#00ff88';rctx.fill();
+      rctx.fillStyle='#00ff8877';rctx.font='7px "Share Tech Mono"';rctx.textAlign='center';
+      rctx.fillText('G'+(i+1),sx,sy-7);
+    }else{
+      rctx.beginPath();rctx.arc(sx,sy,1.8,0,Math.PI*2);rctx.fillStyle='#163022';rctx.fill();
+    }
+  });
+  rang+=.018;if(rang>Math.PI*2)rang-=Math.PI*2;
+  requestAnimationFrame(arad);
+})();
+
+function updateSats(acc){
+  const n=acc<3?14:acc<6?11:acc<12?9:acc<25?7:acc<60?5:acc<200?4:3;
+  document.getElementById('satn').textContent=n;
+  document.getElementById('bsat').textContent=n;
+  document.getElementById('bsat').classList.remove('dim');
+  gsats(n);
+  const sb=document.getElementById('snrbars');sb.innerHTML='';
+  for(let i=0;i<Math.min(n||4,12);i++){
+    const d=document.createElement('div');d.className='snrb';
+    d.style.height=(n>0?10+~~(Math.random()*13):3)+'px';
+    if(i>=n){d.style.background='var(--br)';d.style.boxShadow='none';}
+    sb.appendChild(d);
+  }
+  const q=document.getElementById('satq');q.className='satq';
+  let qs,qc;
+  if(n>=10){qs='ПРЕВОСХОДНЫЙ СИГНАЛ';qc='g';}
+  else if(n>=7){qs='ОТЛИЧНЫЙ СИГНАЛ';qc='g';}
+  else if(n>=5){qs='ХОРОШИЙ СИГНАЛ';qc='ok';}
+  else{qs='СЛАБЫЙ СИГНАЛ';qc='bad';}
+  q.textContent=qs;q.classList.add(qc);
+  document.getElementById('bsatq').textContent=qs;
+}
+
+// ═══════════════════════════════════════════════════════════
+// ACCURACY UI
+// ═══════════════════════════════════════════════════════════
+function updateAccUI(acc){
+  const el=document.getElementById('accVal');
+  el.textContent=acc<100?acc.toFixed(1):~~acc;
+  el.classList.remove('dim');
+  const pct=Math.max(0,Math.min(100,100-(acc/80)*100));
+  document.getElementById('accFill').style.width=Math.max(3,pct)+'%';
+  document.getElementById('accPct').textContent=~~pct+'%';
+  let col,fixT,fixC;
+  if(acc<=3){col='#00ff88';fixT='GPS ±'+acc.toFixed(1)+'м';fixC='e';}
+  else if(acc<=8){col='#88ff00';fixT='ТОЧНЫЙ ±'+acc.toFixed(0)+'м';fixC='g';}
+  else if(acc<=20){col='#ffaa00';fixT='ХОРОШИЙ ±'+acc.toFixed(0)+'м';fixC='ok';}
+  else if(acc<=60){col='#ff8800';fixT='СРЕДНИЙ ±'+acc.toFixed(0)+'м';fixC='ok';}
+  else{col='#ff3355';fixT='СЛАБЫЙ ±'+~~acc+'м';fixC='bad';}
+  el.style.color=col;
+  document.getElementById('accFill').style.background=col;
+  const fb=document.getElementById('fixBadge');
+  fb.textContent=fixT;fb.className='fix-badge '+fixC;
+}
+
+// ═══════════════════════════════════════════════════════════
+// BAROMETER — устройственный датчик давления
+// ═══════════════════════════════════════════════════════════
+let presHistory=new Array(60).fill(null),lastPres=null,presList=[];
+let baroSupported=false;
+
+function initBarometer(){
+  // AmbientPressureSensor (Chrome Android)
+  if(typeof AmbientPressureSensor!=='undefined'){
+    try{
+      const sensor=new AmbientPressureSensor({frequency:0.5});
+      sensor.addEventListener('reading',()=>onPressure(sensor.pressure));
+      sensor.addEventListener('error',()=>initBaroFallback());
+      sensor.start();baroSupported=true;return;
+    }catch(e){}
+  }
+  // iOS DeviceMotion doesn't give pressure directly
+  // Try legacy window.DeviceOrientationEvent pressure (some devices)
+  initBaroFallback();
+}
+
+function initBaroFallback(){
+  // Show "not supported" but estimate from altitude
+  document.getElementById('pres').textContent='N/A';
+  document.getElementById('presAltNote').textContent='Датчик не поддерживается';
+  // We'll estimate pressure from GPS altitude using standard atmosphere
+}
+
+function onPressure(hPa){
+  lastPres=hPa;
+  presHistory.push(hPa);if(presHistory.length>60)presHistory.shift();
+  document.getElementById('pres').textContent=hPa.toFixed(1);
+  document.getElementById('pres').classList.remove('dim');
+  // Pressure altitude (ISA): altitude = 44330*(1-(P/1013.25)^0.1903)
+  const pAlt=44330*(1-Math.pow(hPa/1013.25,0.1903));
+  document.getElementById('presAlt').textContent=~~pAlt;
+  document.getElementById('presAlt').classList.remove('dim');
+  document.getElementById('presAltNote').textContent='~±10м от ISA';
+  // Trend
+  presList.push(hPa);if(presList.length>10)presList.shift();
+  if(presList.length>=5){
+    const diff=presList[presList.length-1]-presList[0];
+    const trend=diff>0.5?'📈 РАСТЁТ':diff<-0.5?'📉 ПАДАЕТ':'➡ СТАБИЛЬНО';
+    document.getElementById('presTrend').textContent=trend;
+  }
+  redrawCharts();
+}
+
+function estimatePressureFromAlt(altM){
+  // ISA formula: P = 1013.25 * (1 - 2.25577e-5 * h)^5.25588
+  if(altM===null)return null;
+  return 1013.25*Math.pow(1-2.25577e-5*altM,5.25588);
+}
+
+initBarometer();
+
+// ═══════════════════════════════════════════════════════════
+// CHARTS
+// ═══════════════════════════════════════════════════════════
+const spdHist=new Array(60).fill(0),altHist=new Array(60).fill(null);
+
+function drawChart(cvId,data,col,fillCol,H,unit){
+  const cv=document.getElementById(cvId);H=H||50;
+  cv.width=cv.offsetWidth*devicePixelRatio;cv.height=H*devicePixelRatio;
+  const ctx=cv.getContext('2d');ctx.scale(devicePixelRatio,devicePixelRatio);
+  const w=cv.offsetWidth,h=H;ctx.clearRect(0,0,w,h);
+  const valid=data.filter(v=>v!==null);if(valid.length<2)return;
+  const mn=Math.min(...valid),mx=Math.max(...valid,mn+.1),rn=mx-mn||1;
+  const step=w/(data.length-1);
+  // Fill
+  ctx.beginPath();ctx.moveTo(0,h);let started=false;
+  data.forEach((v,i)=>{
+    if(v===null){if(started)ctx.lineTo(i*step,h);return;}
+    const y=h-((v-mn)/rn)*(h-5);
+    if(!started){ctx.moveTo(i*step,h);ctx.lineTo(i*step,y);started=true;}else ctx.lineTo(i*step,y);
+  });
+  ctx.lineTo((data.length-1)*step,h);ctx.closePath();
+  const g=ctx.createLinearGradient(0,0,0,h);g.addColorStop(0,fillCol);g.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=g;ctx.fill();
+  // Line
+  ctx.beginPath();started=false;
+  data.forEach((v,i)=>{
+    if(v===null){started=false;return;}
+    const y=h-((v-mn)/rn)*(h-5);
+    if(!started){ctx.moveTo(i*step,y);started=true;}else ctx.lineTo(i*step,y);
+  });
+  ctx.strokeStyle=col;ctx.lineWidth=2;ctx.shadowColor=col;ctx.shadowBlur=5;ctx.stroke();ctx.shadowBlur=0;
+}
+
+function redrawCharts(){
+  drawChart('spdChart',spdHist,'#00ff88','rgba(0,255,136,.22)',50);
+  const va=altHist.filter(v=>v!==null);
+  if(va.length>1){
+    document.getElementById('altRange').textContent=`МИН:${~~Math.min(...va)}м МАКС:${~~Math.max(...va)}м`;
+    drawChart('altChart',altHist,'#00aaff','rgba(0,170,255,.18)',45);
+  }
+  const vp=presHistory.filter(v=>v!==null);
+  if(vp.length>1){
+    document.getElementById('presRange').textContent=`${Math.min(...vp).toFixed(0)}–${Math.max(...vp).toFixed(0)} гПа`;
+    drawChart('presChart',presHistory,'#4488ff','rgba(68,136,255,.18)',40);
+  }
+}
+redrawCharts();
+
+// ═══════════════════════════════════════════════════════════
+// COORDINATE UTILS
+// ═══════════════════════════════════════════════════════════
+function toDMS(deg,isLat){
+  const d=Math.abs(deg),dd=~~d,mm=~~((d-dd)*60),ss=((d-dd-mm/60)*3600).toFixed(1);
+  const dir=isLat?(deg>=0?'N':'S'):(deg>=0?'E':'W');
+  return `${dd}°${String(mm).padStart(2,'0')}'${ss}"${dir}`;
+}
+function toMGRS(lat,lon){
+  const z=~~((lon+180)/6)+1,b='CDEFGHJKLMNPQRSTUVWX'[~~((lat+80)/8)];
+  return b?`${z}${b} ${~~(Math.abs(lon*1e3)%1e5).toString().padStart(5,'0')} ${~~(Math.abs(lat*1e3)%1e5).toString().padStart(5,'0')}`:'N/A';
+}
+
+// ═══════════════════════════════════════════════════════════
+// REVERSE GEOCODING
+// ═══════════════════════════════════════════════════════════
+const FLAGS={
+  AF:'🇦🇫',AL:'🇦🇱',DZ:'🇩🇿',AD:'🇦🇩',AO:'🇦🇴',AR:'🇦🇷',AM:'🇦🇲',AU:'🇦🇺',AT:'🇦🇹',AZ:'🇦🇿',
+  BS:'🇧🇸',BH:'🇧🇭',BD:'🇧🇩',BY:'🇧🇾',BE:'🇧🇪',BZ:'🇧🇿',BO:'🇧🇴',BA:'🇧🇦',BR:'🇧🇷',BG:'🇧🇬',
+  CA:'🇨🇦',CL:'🇨🇱',CN:'🇨🇳',CO:'🇨🇴',HR:'🇭🇷',CY:'🇨🇾',CZ:'🇨🇿',DK:'🇩🇰',EC:'🇪🇨',EG:'🇪🇬',
+  EE:'🇪🇪',ET:'🇪🇹',FI:'🇫🇮',FR:'🇫🇷',GE:'🇬🇪',DE:'🇩🇪',GH:'🇬🇭',GR:'🇬🇷',HU:'🇭🇺',IS:'🇮🇸',
+  IN:'🇮🇳',ID:'🇮🇩',IR:'🇮🇷',IQ:'🇮🇶',IE:'🇮🇪',IL:'🇮🇱',IT:'🇮🇹',JP:'🇯🇵',JO:'🇯🇴',KZ:'🇰🇿',
+  KE:'🇰🇪',KP:'🇰🇵',KR:'🇰🇷',KW:'🇰🇼',KG:'🇰🇬',LB:'🇱🇧',LY:'🇱🇾',LI:'🇱🇮',LT:'🇱🇹',LU:'🇱🇺',
+  LV:'🇱🇻',MK:'🇲🇰',MT:'🇲🇹',MD:'🇲🇩',MC:'🇲🇨',ME:'🇲🇪',MA:'🇲🇦',MX:'🇲🇽',MN:'🇲🇳',NL:'🇳🇱',
+  NZ:'🇳🇿',NG:'🇳🇬',NO:'🇳🇴',PK:'🇵🇰',PS:'🇵🇸',PL:'🇵🇱',PT:'🇵🇹',QA:'🇶🇦',RO:'🇷🇴',RU:'🇷🇺',
+  SA:'🇸🇦',RS:'🇷🇸',SG:'🇸🇬',SK:'🇸🇰',SI:'🇸🇮',ZA:'🇿🇦',ES:'🇪🇸',SE:'🇸🇪',CH:'🇨🇭',SY:'🇸🇾',
+  TJ:'🇹🇯',TH:'🇹🇭',TN:'🇹🇳',TR:'🇹🇷',TM:'🇹🇲',UA:'🇺🇦',AE:'🇦🇪',GB:'🇬🇧',US:'🇺🇸',UY:'🇺🇾',
+  UZ:'🇺🇿',VE:'🇻🇪',VN:'🇻🇳',YE:'🇾🇪',ZM:'🇿🇲',ZW:'🇿🇼',XK:'🇽🇰',SM:'🇸🇲',VA:'🇻🇦',
+};
+let geoCache={},geoTimer=null,lastGLat=null,lastGLon=null;
+
+function reverseGeo(lat,lon){
+  if(lastGLat!==null&&Math.abs(lat-lastGLat)<0.003&&Math.abs(lon-lastGLon)<0.003)return;
+  lastGLat=lat;lastGLon=lon;
+  const key=`${lat.toFixed(2)},${lon.toFixed(2)}`;
+  if(geoCache[key]){applyGeo(geoCache[key]);return;}
+  clearTimeout(geoTimer);
+  geoTimer=setTimeout(async()=>{
+    try{
+      const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&accept-language=ru&zoom=14`,{headers:{'User-Agent':'GPSFlightTracker/3.0'}});
+      const d=await r.json();
+      geoCache[key]=d;applyGeo(d);
+    }catch(e){
+      document.getElementById('heroTime').textContent='Оффлайн режим';
+    }
+  },1500);
+}
+
+function applyGeo(d){
+  if(!d||!d.address)return;
+  const a=d.address;
+  const cc=(a.country_code||'').toUpperCase();
+  const flag=FLAGS[cc]||'🌍';
+  const country=a.country||'—';
+  const region=a.state||a.region||a.county||'';
+  const city=a.city||a.town||a.village||a.municipality||'';
+  const road=a.road||'';
+
+  document.getElementById('heroFlag').textContent=flag;
+  document.getElementById('heroCountry').textContent=country;
+  document.getElementById('heroRegion').textContent=region+(city&&region?' · ':'')+city;
+  document.getElementById('heroCity').textContent=road?'📍 '+road+(a.suburb?', '+a.suburb:''):'';
+  document.getElementById('heroTime').textContent='Обновлено '+new Date().toTimeString().slice(0,8);
+
+  if(leafMarker){
+    leafMarker.bindPopup(`<div style="font-family:'Share Tech Mono',monospace;background:#040e07;color:#00ff88;padding:10px 12px;font-size:10px;border-radius:4px;min-width:180px">
+      <div style="font-size:28px;margin-bottom:5px">${flag}</div>
+      <div style="font-size:14px;font-weight:bold;margin-bottom:3px">${country}</div>
+      <div style="color:#00ff8899;margin-bottom:2px">${region}</div>
+      <div style="color:#00ffee">${city}</div>
+      ${road?`<div style="color:#00ff8866;font-size:9px;margin-top:4px">${road}</div>`:''}
+    </div>`);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// TRIP STATS
+// ═══════════════════════════════════════════════════════════
+let tripStart=null,tripDist=0,tripAsc=0,tripDsc=0,tripUpd=0,prevLat=null,prevLon=null,prevAlt=null;
+function hav(a,b,c,d){
+  const R=6371,dL=(c-a)*Math.PI/180,dO=(d-b)*Math.PI/180;
+  const x=Math.sin(dL/2)**2+Math.cos(a*Math.PI/180)*Math.cos(c*Math.PI/180)*Math.sin(dO/2)**2;
+  return R*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));
+}
+function fmtT(ms){const s=~~(ms/1e3),m=~~(s/60),h=~~(m/60);return h?`${h}:${String(m%60).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`:`${String(m).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;}
+function updateTrip(lat,lon,alt){
+  if(!tripStart)tripStart=Date.now();tripUpd++;
+  if(prevLat!==null){
+    tripDist+=hav(prevLat,prevLon,lat,lon);
+    if(alt!==null&&prevAlt!==null){const da=alt-prevAlt;if(da>0.5)tripAsc+=da;else if(da<-0.5)tripDsc+=Math.abs(da);}
+  }
+  prevLat=lat;prevLon=lon;prevAlt=alt;
+  const el=Date.now()-tripStart,avg=el>0?tripDist/(el/3600000):0;
+  document.getElementById('tdist').textContent=tripDist.toFixed(2);
+  document.getElementById('ttime').textContent=fmtT(el);
+  document.getElementById('tavg').textContent=~~avg;
+  document.getElementById('tasc').textContent=~~tripAsc;
+  document.getElementById('tdsc').textContent=~~tripDsc;
+  document.getElementById('tupd').textContent=tripUpd;
+}
+
+// ═══════════════════════════════════════════════════════════
+// WAYPOINTS
+// ═══════════════════════════════════════════════════════════
+let wps=[],curPos=null;
+function addWP(){
+  if(!curPos){showErr('Нет GPS позиции.');return;}
+  const wp={...curPos,t:new Date().toTimeString().slice(0,8),n:wps.length+1,country:document.getElementById('heroCountry').textContent};
+  wps.push(wp);
+  if(leafMap){
+    const icon=L.divIcon({className:'',html:'<div style="width:12px;height:12px;border-radius:50%;background:#ffaa00;box-shadow:0 0 10px #ffaa00;border:2px solid #fff"></div>',iconSize:[12,12],iconAnchor:[6,6]});
+    L.marker([wp.lat,wp.lon],{icon}).addTo(leafMap).bindPopup(`<div style="font-family:'Share Tech Mono',monospace;color:#ffaa00;background:#040e07;padding:8px 10px;font-size:10px">#${wp.n} · ${wp.lat.toFixed(5)}, ${wp.lon.toFixed(5)}<br>${wp.country}<br>${wp.t}</div>`);
+  }
+  const l=document.getElementById('wlist');
+  if(l.querySelector('.wempty'))l.innerHTML='';
+  const d=document.createElement('div');d.className='witem';
+  d.innerHTML=`<span class="wn">#${wp.n}</span><span class="wc">${wp.lat.toFixed(4)}°/${wp.lon.toFixed(4)}° ${(wp.country||'').slice(0,14)}</span><span class="wt">${wp.t}</span>`;
+  l.prepend(d);
+  if(!document.getElementById('body-wp').classList.contains('open'))toggleCard('wp');
+}
+
+// ═══════════════════════════════════════════════════════════
+// GPS — МАКСИМАЛЬНАЯ ТОЧНОСТЬ + WAKE LOCK
+// ═══════════════════════════════════════════════════════════
+let watchId=null,maxSpd=0,chartInt=null,glat=null,glon=null;
+let smoothLat=null,smoothLon=null;
+
+function toggleGPS(){watchId!==null?stopGPS():startGPS();}
+
+function startGPS(){
+  if(!navigator.geolocation){showErr('Геолокация не поддерживается.');return;}
+  document.getElementById('stxt').textContent='ЗАХВАТ СПУТНИКОВ...';
+  document.getElementById('dot').classList.add('on');
+  document.getElementById('btngo').textContent='⬛  ОСТАНОВИТЬ';
+  document.getElementById('btngo').classList.add('stop');
+  document.getElementById('errmsg').style.display='none';
+  tripStart=null;tripDist=0;tripAsc=0;tripDsc=0;tripUpd=0;
+  prevLat=null;prevLon=null;prevAlt=null;trackPts=[];smoothLat=null;smoothLon=null;
+
+  // Request wake lock when tracking starts
+  requestWakeLock();
+
+  watchId=navigator.geolocation.watchPosition(onPos,onErr,{
+    enableHighAccuracy:true,  // Форсируем GPS-чип
+    maximumAge:0,             // Никакого кэша
+    timeout:30000             // Ждём до 30 сек
+  });
+  chartInt=setInterval(redrawCharts,1000);
+
+  // Open map
+  if(!document.getElementById('body-map').classList.contains('open'))toggleCard('map');
+}
+
+function stopGPS(){
+  navigator.geolocation.clearWatch(watchId);watchId=null;
+  clearInterval(chartInt);
+  document.getElementById('stxt').textContent='ОСТАНОВЛЕНО';
+  document.getElementById('dot').classList.remove('on');
+  document.getElementById('btngo').textContent='⬢  НАЧАТЬ СЛЕЖЕНИЕ';
+  document.getElementById('btngo').classList.remove('stop');
+  setSig(0);updateSats(9999);
+  document.getElementById('satn').textContent='0';
+  document.getElementById('satq').textContent='НЕТ СИГНАЛА';document.getElementById('satq').className='satq';
+}
+
+function onPos(pos){
+  const c=pos.coords;
+  const rawLat=c.latitude,rawLon=c.longitude,acc=c.accuracy;
+
+  // Exponential smoothing reduces jitter
+  if(smoothLat===null){smoothLat=rawLat;smoothLon=rawLon;}
+  else{const k=acc>40?0.6:0.25;smoothLat+=k*(rawLat-smoothLat);smoothLon+=k*(rawLon-smoothLon);}
+
+  glat=rawLat;glon=rawLon;
+  curPos={lat:rawLat,lon:rawLon,alt:c.altitude};
+
+  document.getElementById('stxt').textContent=acc<5?'✓ ТОЧНЫЙ ФИКС':acc<15?'ХОРОШИЙ ФИКС':'АКТИВНО';
+  setSig(acc<3?4:acc<10?4:acc<30?3:acc<80?2:1);
+  updateSats(acc);
+  updateAccUI(acc);
+
+  // Speed
+  const spd=c.speed!==null?c.speed*3.6:0;
+  if(spd>maxSpd){maxSpd=spd;document.getElementById('bspdmax').textContent=~~maxSpd;}
+  spdHist.push(spd);if(spdHist.length>60)spdHist.shift();
+  document.getElementById('bspd').textContent=~~spd;document.getElementById('bspd').classList.remove('dim');
+  document.getElementById('spdRange').textContent=`ТЕКУЩАЯ: ${~~spd} КМ/Ч`;
+
+  // Altitude
+  const alt=c.altitude;
+  altHist.push(alt);if(altHist.length>60)altHist.shift();
+  document.getElementById('balt').textContent=alt!==null?~~alt:'---';document.getElementById('balt').classList.remove('dim');
+
+  // Pressure from barometer OR estimate from altitude
+  if(!baroSupported&&alt!==null){
+    const ep=estimatePressureFromAlt(alt);
+    if(ep){
+      presHistory.push(ep);if(presHistory.length>60)presHistory.shift();
+      document.getElementById('pres').textContent=ep.toFixed(1);document.getElementById('pres').classList.remove('dim');
+      document.getElementById('presAlt').textContent=~~alt;document.getElementById('presAlt').classList.remove('dim');
+      document.getElementById('presAltNote').textContent='Расчёт по высоте GPS';
+      document.getElementById('presTrend').textContent='📡 ISA СТАНДАРТ';
+    }
+  }
+
+  // Coords
+  document.getElementById('clat').textContent=rawLat.toFixed(7)+'°';
+  document.getElementById('clon').textContent=rawLon.toFixed(7)+'°';
+  document.getElementById('calt').textContent=alt!==null?~~alt+' м':'--- м';
+  document.getElementById('cdms').textContent=toDMS(rawLat,true)+'  '+toDMS(rawLon,false);
+  document.getElementById('cmgrs').textContent=toMGRS(rawLat,rawLon);
+
+  // Compass
+  if(c.heading!==null&&!isNaN(c.heading))setHdg(c.heading,c.speed);
+
+  // Map
+  updateMapPos(rawLat,rawLon,acc,c.heading);
+  if(leafMap)leafMap.panTo([rawLat,rawLon],{animate:true,duration:.6,noMoveStart:true});
+
+  // Geocoding
+  reverseGeo(rawLat,rawLon);
+
+  updateTrip(rawLat,rawLon,alt);
+
+  ['box-spd','box-alt','box-sat'].forEach(id=>{
+    const el=document.getElementById(id);el.classList.add('upd');
+    setTimeout(()=>el.classList.remove('upd'),500);
+  });
+  redrawCharts();
+}
+
+function onErr(err){
+  if(err.code===3&&watchId!==null){document.getElementById('stxt').textContent='ПОИСК СИГНАЛА...';return;}
+
+  const panel=document.getElementById('compatPanel');
+  const text=document.getElementById('compatText');
+  const browser=getBrowserName();
+
+  if(err.code===1){
+    // Permission denied — show browser-specific fix
+    panel.style.display='block';
+    let howTo='';
+    if(isChrome||isEdge)  howTo='Нажми на 🔒 слева в адресной строке → <b>Разрешения сайта</b> → <b>Геолокация → Разрешить</b> → перезагрузи';
+    else if(isFirefox)    howTo='Нажми на замок 🔒 → убери блокировку геолокации → перезагрузи';
+    else if(isSafari)     howTo='<b>Настройки iPhone → Конфиденциальность → Службы геолокации → Safari → При использовании</b>';
+    else if(isSamsung)    howTo='Нажми <b>⋮ → Настройки → Сайты → Разрешения → Геолокация → Разрешить</b>';
+    else if(isFile)       howTo='Открой файл в <b>Samsung Internet</b> — он поддерживает GPS для локальных файлов';
+    else howTo='Зайди в настройки браузера → разреши геолокацию для этой страницы → перезагрузи';
+    text.innerHTML=`<b style="color:#ff3355">🚫 GPS заблокирован в ${browser}</b><br><br>
+    <b style="color:#00ff88">Как разрешить:</b><br>${howTo}`;
+    showErr('GPS заблокирован. Смотри инструкцию выше ↑');
+  } else if(err.code===2){
+    showErr('GPS сигнал недоступен — выйди на улицу или к окну.');
+  } else {
+    showErr('Ошибка GPS: '+err.message);
+  }
+  document.getElementById('stxt').textContent='ОШИБКА';setSig(0);
+}
+function showErr(m){const el=document.getElementById('errmsg');el.textContent='⚠ '+m;el.style.display='block';}
+
+// ═══════════════════════════════════════════════════════════
+// LOCALSTORAGE — сохраняем всё состояние
+// ═══════════════════════════════════════════════════════════
+const STORE_KEY = 'gps_tracker_state';
+
+function saveState(){
+  if(glat===null)return;
+  const geo = document.getElementById('heroCountry').textContent;
+  const flag = document.getElementById('heroFlag').textContent;
+  const region = document.getElementById('heroRegion').textContent;
+  const city = document.getElementById('heroCity').textContent;
+  const state = {
+    lat: glat, lon: glon,
+    alt: curPos?.alt ?? null,
+    spd: parseFloat(document.getElementById('bspd').textContent)||0,
+    maxSpd: maxSpd,
+    country: geo, flag, region, city,
+    acc: parseFloat(document.getElementById('accVal').textContent)||null,
+    heading: null,
+    savedAt: Date.now(),
+    // trip
+    tripDist, tripAsc, tripDsc, tripUpd,
+    // waypoints
+    wps: wps.map(w=>({lat:w.lat,lon:w.lon,alt:w.alt,t:w.t,n:w.n,country:w.country}))
+  };
+  try{ localStorage.setItem(STORE_KEY, JSON.stringify(state)); }catch(e){}
+}
+
+function loadState(){
+  try{
+    const raw = localStorage.getItem(STORE_KEY);
+    if(!raw) return null;
+    const s = JSON.parse(raw);
+    // Only restore if saved less than 24 hours ago
+    if(Date.now()-s.savedAt > 86400000) return null;
+    return s;
+  }catch(e){ return null; }
+}
+
+function restoreState(s){
+  if(!s) return;
+  glat=s.lat; glon=s.lon;
+  curPos={lat:s.lat,lon:s.lon,alt:s.alt};
+
+  // Hero
+  document.getElementById('heroFlag').textContent = s.flag||'🌍';
+  document.getElementById('heroCountry').textContent = s.country||'—';
+  document.getElementById('heroRegion').textContent = s.region||'';
+  document.getElementById('heroCity').textContent = s.city||'';
+  const ago = Math.round((Date.now()-s.savedAt)/60000);
+  document.getElementById('heroTime').textContent = `Последнее: ${ago<1?'только что':ago+'мин назад'}`;
+
+  // Speed / Alt
+  document.getElementById('bspd').textContent = ~~(s.spd||0);
+  document.getElementById('bspd').classList.remove('dim');
+  document.getElementById('bspdmax').textContent = ~~(s.maxSpd||0);
+  maxSpd = s.maxSpd||0;
+  if(s.alt!==null){
+    document.getElementById('balt').textContent = ~~s.alt;
+    document.getElementById('balt').classList.remove('dim');
+    document.getElementById('calt').textContent = ~~s.alt+' м';
+  }
+
+  // Coords
+  document.getElementById('clat').textContent = s.lat.toFixed(7)+'°';
+  document.getElementById('clon').textContent = s.lon.toFixed(7)+'°';
+  document.getElementById('cdms').textContent = toDMS(s.lat,true)+'  '+toDMS(s.lon,false);
+  document.getElementById('cmgrs').textContent = toMGRS(s.lat,s.lon);
+
+  // Trip
+  tripDist=s.tripDist||0; tripAsc=s.tripAsc||0; tripDsc=s.tripDsc||0; tripUpd=s.tripUpd||0;
+  document.getElementById('tdist').textContent=(tripDist).toFixed(2);
+  document.getElementById('tasc').textContent=~~tripAsc;
+  document.getElementById('tdsc').textContent=~~tripDsc;
+  document.getElementById('tupd').textContent=tripUpd;
+
+  // Waypoints
+  if(s.wps&&s.wps.length){
+    wps=s.wps;
+    const l=document.getElementById('wlist');l.innerHTML='';
+    [...wps].reverse().forEach(w=>{
+      const d=document.createElement('div');d.className='witem';
+      d.innerHTML=`<span class="wn">#${w.n}</span><span class="wc">${w.lat.toFixed(4)}°/${w.lon.toFixed(4)}° ${(w.country||'').slice(0,14)}</span><span class="wt">${w.t}</span>`;
+      l.appendChild(d);
+    });
+  }
+
+  // Map — centre on last position immediately
+  if(leafMap){
+    leafMap.setView([s.lat,s.lon], 13, {animate:false});
+    updateMapPos(s.lat,s.lon,s.acc||50,null);
+    // Show "last known" popup on marker
+    leafMarker&&leafMarker.bindPopup(
+      `<div style="font-family:'Share Tech Mono',monospace;background:#040e07;color:#00ff88;padding:8px 10px;font-size:10px">
+        <div style="font-size:22px">${s.flag||'🌍'}</div>
+        <div style="font-weight:bold">${s.country||'—'}</div>
+        <div style="color:#00ff8899">${s.city||''}</div>
+        <div style="color:#00ff8855;font-size:8px;margin-top:4px">Сохранено ${ago<1?'только что':ago+'мин назад'}</div>
+      </div>`
+    );
+  }
+
+  document.getElementById('stxt').textContent='ВОССТАНОВЛЕНО';
+  document.getElementById('errmsg').style.display='none';
+}
+
+// Auto-save every 5 seconds while tracking
+setInterval(()=>{ if(watchId!==null) saveState(); }, 5000);
+
+// Also save on page hide (switching apps, closing)
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='hidden') saveState();
+});
+window.addEventListener('pagehide', saveState);
+window.addEventListener('beforeunload', saveState);
+
+// ═══════════════════════════════════════════════════════════
+// INIT — restore last state + auto-start GPS
+// ═══════════════════════════════════════════════════════════
+window.addEventListener('load', ()=>{
+  // 1. Restore last saved state immediately (no GPS needed)
+  const saved = loadState();
+  if(saved){
+    restoreState(saved);
+    // Show banner
+    const ago = Math.round((Date.now()-saved.savedAt)/60000);
+    document.getElementById('errmsg').style.cssText='display:block;background:rgba(0,255,136,.07);border-color:var(--g);color:var(--g)';
+    document.getElementById('errmsg').textContent=
+      `📍 Восстановлена позиция ${ago<1?'только что':ago+'мин назад'} · ${saved.country||''} ${saved.flag||''} · Запуск GPS...`;
+  }
+
+  // 2. Auto-start GPS immediately (no button press needed if was tracking)
+  const wasTracking = localStorage.getItem('gps_was_tracking');
+  if(wasTracking==='1' || saved){
+    // Small delay to let map render first
+    setTimeout(()=>{
+      if(watchId===null) startGPS();
+    }, 800);
+  }
+});
+
+// Remember that tracking was active
+const _origStart = startGPS;
+startGPS = function(){
+  localStorage.setItem('gps_was_tracking','1');
+  _origStart();
+};
+const _origStop = stopGPS;
+stopGPS = function(){
+  localStorage.setItem('gps_was_tracking','0');
+  saveState();
+  _origStop();
+};
+
+// ── PWA INSTALL ──────────────────────────────────────────
+let deferredInstall = null;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredInstall = e;
+  document.getElementById('installBanner').style.display = 'flex';
+});
+async function installPWA() {
+  if (!deferredInstall) {
+    // iOS Safari — manual instructions
+    alert('На iPhone:\n1. Нажми кнопку «Поделиться» (квадрат со стрелкой)\n2. Выбери «На экран «Домой»»\n3. Нажми «Добавить»\n\nПриложение появится на рабочем столе!');
+    return;
+  }
+  deferredInstall.prompt();
+  const result = await deferredInstall.userChoice;
+  if (result.outcome === 'accepted') {
+    document.getElementById('installBanner').style.display = 'none';
+  }
+  deferredInstall = null;
+}
+window.addEventListener('appinstalled', () => {
+  document.getElementById('installBanner').style.display = 'none';
+  console.log('PWA installed!');
+});
+// Show install hint for iOS Safari (no beforeinstallprompt)
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+const isInStandalone = window.navigator.standalone;
+if (isIOS && !isInStandalone) {
+  setTimeout(() => {
+    document.getElementById('installBanner').style.display = 'flex';
+  }, 2000);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "name": "GPS Flight Tracker",
+  "short_name": "GPS Tracker",
+  "description": "Трекер полётов — карта, скорость, высота, страна, оффлайн",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#020b05",
+  "theme_color": "#00ff88",
+  "orientation": "portrait-primary",
+  "lang": "ru",
+  "categories": ["navigation", "travel"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ],
+  "screenshots": [],
+  "shortcuts": [
+    {
+      "name": "Начать слежение",
+      "short_name": "GPS",
+      "description": "Открыть трекер",
+      "url": "./index.html"
+    }
+  ]
+}
